@@ -237,7 +237,7 @@ START = (
     "scannable code, without leaving this chat. Every code is drawn at the "
     "highest error correction level and carries a small mark at its centre. It "
     "says uwu to begin with, the same as the portal, and {watermark} makes it "
-    "say whatever you like.\n"
+    "say whatever you like, or nothing at all.\n"
     "\n"
     "## Make a code\n"
     "Send any text or link on its own, or use one of these.\n"
@@ -266,7 +266,7 @@ START = (
     "\n"
     "## Everything else\n"
     "- {settings} changes size, colour and error correction\n"
-    "- {watermark} changes the mark in the middle\n"
+    "- {watermark} changes the mark in the middle; add off to remove it\n"
     "- {cancel} abandons whatever is half finished\n"
     "\n"
     "Run {start} at any time to see this list again."
@@ -300,7 +300,7 @@ COMMAND_DESCRIPTIONS = (
     ("saved", "Browse the codes you have kept"),
     ("twofa", "Turn sign in approval on or off"),
     ("settings", "Size, colour and error correction"),
-    ("watermark", "Change the mark in the middle of your codes"),
+    ("watermark", "Change or remove the mark in the middle of your codes"),
     ("cancel", "Abandon whatever is half finished"),
 )
 

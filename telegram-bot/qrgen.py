@@ -3,8 +3,9 @@
 The payload builders mirror getFormData() in the portal's script.js, so a WiFi
 code made here and one made on the site encode byte for byte the same string.
 The renderer mirrors updateQR(): error correction H by default, a two module
-quiet zone, and a small mark boxed out at the centre. The portal always draws
-uwu there; here it is only the default, and /watermark swaps it per chat.
+quiet zone, and a small mark boxed out at the centre. The portal draws uwu
+there unless it is switched off; here it is only the default, and /watermark
+swaps it (or /watermark off removes it) per chat.
 
 The watermark punches a hole in the symbol. Level H tolerates roughly thirty
 percent damage, which is why the portal pins it there and why the settings

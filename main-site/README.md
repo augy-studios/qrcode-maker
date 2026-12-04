@@ -5,7 +5,7 @@ A fast, browser-based QR code generator with no installs required.
 ## Features
 
 - **Multiple QR types** — generate QR codes for URLs, plain text, WiFi credentials, calendar events, and contact cards (vCard)
-- **uwu watermark** — every generated QR code has a subtle "uwu" watermark in Jua font at the centre, backed by high error-correction so the code still scans perfectly
+- **uwu watermark** — every generated QR code has a subtle "uwu" watermark in Jua font at the centre, backed by high error-correction so the code still scans perfectly. Untick **Show the uwu watermark** under the preview to remove it; the choice is remembered on that device and applies to downloads and saved codes
 - **Instant preview** — QR codes update live as you type
 - **Download** — save any QR code as a PNG. Downloads and opened images go out as `blob:` URLs made in the page, so the storage address behind a saved code never shows. Saved images come from `/api/qr-image`, which checks the session and sends the PNG itself, and `/api/qr-list` no longer returns `image_url`, so the address never reaches the browser at all
 - **Scan** — read a code from the camera, an image file, a drop or a paste, then rebuild it as a code of your own with one press, the same as the Telegram bot's `/decode`. Reading happens in the browser, natively where `BarcodeDetector` exists and with the bundled jsQR elsewhere. A payload the form tabs cannot hold in full (an extra phone number, a time zone) is rebuilt as Text, so the new code scans exactly like the old one

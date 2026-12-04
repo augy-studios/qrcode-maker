@@ -82,6 +82,7 @@ async function updateQR() {
     const actions = document.getElementById('qrActions');
     const dataBox = document.getElementById('qrDataBox');
     const saveBtn = document.getElementById('saveQrBtn');
+    const markToggle = document.getElementById('watermarkToggle');
 
     if (!currentData) {
         canvas.style.display = 'none';
@@ -89,6 +90,7 @@ async function updateQR() {
         actions.style.display = 'none';
         dataBox.style.display = 'none';
         saveBtn.style.display = 'none';
+        markToggle.style.display = 'none';
         return;
     }
 
@@ -97,6 +99,7 @@ async function updateQR() {
     actions.style.display = 'flex';
     dataBox.style.display = 'block';
     saveBtn.style.display = 'block';
+    markToggle.style.display = 'flex';
 
     await QRCode.toCanvas(canvas, currentData, {
         width: 300,
@@ -105,6 +108,29 @@ async function updateQR() {
         color: { dark: '#000000', light: '#ffffff' }
     });
 
+    if (watermarkOn) await drawWatermark(canvas);
+
+    document.getElementById('qrDataPre').textContent = currentData;
+}
+
+/* -- WATERMARK -- */
+/*
+ * The uwu mark is on by default and can be switched off under the preview. The
+ * choice is remembered on this device. Whatever the canvas shows is what gets
+ * downloaded and saved, so switching it off here removes it from both.
+ */
+const WATERMARK_KEY = 'qr_watermark';
+let watermarkOn = localStorage.getItem(WATERMARK_KEY) !== 'off';
+
+const watermarkInput = document.getElementById('watermarkInput');
+watermarkInput.checked = watermarkOn;
+watermarkInput.addEventListener('change', () => {
+    watermarkOn = watermarkInput.checked;
+    localStorage.setItem(WATERMARK_KEY, watermarkOn ? 'on' : 'off');
+    updateQR();
+});
+
+async function drawWatermark(canvas) {
     await document.fonts.load('bold 28px Jua');
     const ctx = canvas.getContext('2d');
     const size = canvas.width;
@@ -124,8 +150,6 @@ async function updateQR() {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('uwu', cx, cy);
-
-    document.getElementById('qrDataPre').textContent = currentData;
 }
 
 // Live input listeners

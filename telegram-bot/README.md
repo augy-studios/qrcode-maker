@@ -40,10 +40,11 @@ code appears as a result you can send without leaving the conversation.
 colour live in the bot's own database, per person, and apply everywhere
 including inline results.
 
-**Lets you write the mark.** The portal always stamps `uwu` through the middle
-of a code. Here that is only the starting point: `/watermark` swaps it for up to
-twelve characters of your own, and the mark shrinks itself rather than eating
-into the symbol.
+**Lets you write the mark.** The portal stamps `uwu` through the middle of a
+code unless you switch it off. Here that is only the starting point: `/watermark`
+swaps it for up to twelve characters of your own, and the mark shrinks itself
+rather than eating into the symbol. `/watermark off`, the button in the
+`/watermark` prompt, or the toggle in `/settings` removes it altogether.
 
 **Saves codes with or without an account.** Press Save under any code and it is
 kept. Connected, it goes to your portal account. Not connected, it waits in the
@@ -77,6 +78,7 @@ nothing. Scroll back to a message from weeks ago and its buttons still respond.
 | `/twofa` | Turns sign in approval on or off |
 | `/settings` | Size, quiet zone, error correction, watermark, colours |
 | `/watermark <text>` | Changes what the mark in the middle says. Ask without the text and it prompts |
+| `/watermark off` | Removes the mark from every code you make. `/watermark on` brings it back |
 | `/cancel` | Abandons a half finished builder |
 
 You can skip `/qr` entirely and send the text on its own. Sending a photo is

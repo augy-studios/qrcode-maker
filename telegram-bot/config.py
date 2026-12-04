@@ -124,6 +124,11 @@ WATERMARK_TEXT_ROOMY = 6
 # is drawn smaller rather than being allowed to swallow the code.
 WATERMARK_MAX_WIDTH_RATIO = 0.45
 
+# /watermark followed by one of these switches the mark instead of setting its
+# text, so it can be removed without opening /settings.
+WATERMARK_OFF_WORDS = ("off", "none", "remove")
+WATERMARK_ON_WORDS = ("on",)
+
 # ------------------------------------------------------------ QR defaults ---
 # These mirror the portal: 300 px at the smallest step, margin 2, error
 # correction H, black on white, watermarked.

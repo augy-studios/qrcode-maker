@@ -636,6 +636,12 @@ textarea.field-input {
   gap: 10px;
 }
 
+/* Sits in the preview column's gap, so it needs none of the modal padding. */
+.watermark-toggle {
+  padding: 0;
+  font-size: 0.85rem;
+}
+
 .qr-data-box {
   width: 100%;
   max-width: 280px;
