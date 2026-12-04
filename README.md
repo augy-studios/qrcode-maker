@@ -10,6 +10,9 @@ Every code it makes carries a small `uwu` mark at its centre, drawn in Jua and
 backed by the highest error correction level, so the mark sits in the middle of
 the symbol without stopping it from scanning. In the bot the mark is yours to
 write: `/watermark` puts up to twelve characters of your own there instead.
+The mark can also be removed: untick **Show the uwu watermark** under the
+preview on the web, or send `/watermark off` to the bot (`/watermark on` brings
+it back).
 
 ## What is in here
 

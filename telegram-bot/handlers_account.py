@@ -32,6 +32,8 @@ from config import (
     SAVED_PAGE_SIZE,
     SIZE_STEPS,
     TABLE_CODES,
+    WATERMARK_OFF_WORDS,
+    WATERMARK_ON_WORDS,
     WATERMARK_TEXT,
     WATERMARK_TEXT_MAX,
     WATERMARK_TEXT_ROOMY,
@@ -71,6 +73,14 @@ def register(client) -> None:
     ))
     async def on_watermark(event):
         typed = dispatch.argument(event)
+        # "off" and "on" switch the mark rather than write those words in it.
+        # Anyone who really wants the word off in the middle can still send it
+        # as the answer to the prompt.
+        switch = typed.strip().lower()
+        if switch in WATERMARK_OFF_WORDS or switch in WATERMARK_ON_WORDS:
+            await _set_watermark(event.client, event.chat_id, event.sender_id,
+                                 switch in WATERMARK_ON_WORDS)
+            raise events.StopPropagation
         if typed:
             await _apply_watermark_text(
                 event.client, event.chat_id, event.sender_id, typed
@@ -813,8 +823,8 @@ async def _cb_pref_sample(event, button):
 
 # ----------------------------------------------------------- the mark text --
 #
-# The portal always writes uwu in the middle. Here it is only where everyone
-# starts. The text is asked for as one plain message rather than through a
+# The portal writes uwu in the middle unless it is switched off. Here it is
+# only where everyone starts. The text is asked for as one plain message rather than through a
 # builder, because there is exactly one field and a one step wizard is worse
 # than a question.
 
@@ -834,6 +844,12 @@ async def _ask_watermark_text(client, chat_id: int, sender_id: int) -> None:
 
     rows = [
         ui.row(
+            await ui.inline_button(
+                "Turn the watermark back on" if not prefs["watermark"]
+                else "Remove the watermark",
+                "wm_toggle", owner_id=sender_id),
+        ),
+        ui.row(
             await ui.inline_button("Put uwu back", "wm_default",
                                    owner_id=sender_id),
         ),
@@ -852,7 +868,10 @@ async def _ask_watermark_text(client, chat_id: int, sender_id: int) -> None:
         f"Send me what it should say instead. One line, up to "
         f"{WATERMARK_TEXT_MAX} characters. Short is better: the mark is a hole "
         "punched through the symbol, and a wide one leaves the scanner less to "
-        "work with." + off_note,
+        "work with.\n"
+        "\n"
+        "Or leave the middle clear: /watermark off removes the mark from every "
+        "code you make here, and /watermark on brings it back." + off_note,
         buttons=ui.keyboard(*rows),
     )
 
@@ -908,6 +927,39 @@ async def _cb_wm_default(event, button):
     )
     await _apply_watermark_text(event.client, event.chat_id, event.sender_id,
                                 WATERMARK_TEXT)
+
+
+async def _set_watermark(client, chat_id: int, sender_id: int,
+                         on: bool) -> None:
+    """Switch the mark on or off, then show a code drawn that way."""
+    prefs = await db.get_prefs(sender_id)
+    prefs["watermark"] = 1 if on else 0
+    await db.set_prefs(sender_id, prefs)
+    await db.clear_flow(sender_id)
+
+    from handlers_qr import deliver_code
+
+    if on:
+        note = (f"The watermark is back on and reads "
+                f"{ui.code(_watermark_text_of(prefs))}. /watermark off removes "
+                "it again.")
+    else:
+        note = ("The watermark is off. Codes you make here have a clear "
+                "middle until you turn it back on with /watermark on.")
+    await deliver_code(client, chat_id, sender_id, "https://qr.uwuapps.org",
+                       note=note)
+
+
+@dispatch.on("wm_toggle")
+async def _cb_wm_toggle(event, button):
+    prefs = await db.get_prefs(event.sender_id)
+    on = not prefs["watermark"]
+    await event.answer("Watermark on." if on else "Watermark removed.")
+    await ui.edit_rich(
+        await event.get_message(),
+        "Watermark switched on." if on else "Watermark removed.",
+    )
+    await _set_watermark(event.client, event.chat_id, event.sender_id, on)
 
 
 @dispatch.on("wm_cancel")
