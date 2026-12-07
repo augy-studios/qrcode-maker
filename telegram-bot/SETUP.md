@@ -272,8 +272,9 @@ cd qrcode-maker/telegram-bot
 ```
 
 Read what it prints. Everything should say ready or configured. Reading
-should list **WeChat, then zbar**; just WeChat means `libzbar0t64` was skipped,
-which is fine. The watermark line should say
+should list **ZXing, then WeChat, then zbar**; without zbar means
+`libzbar0t64` was skipped, which is fine. Missing ZXing or WeChat means
+`pip install -r requirements.txt` did not finish. The watermark line should say
 **Jua, matching the portal**; anything else means `assets/Jua-Regular.ttf` did
 not survive the clone. Then:
 

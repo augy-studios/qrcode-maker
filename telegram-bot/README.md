@@ -30,10 +30,11 @@ have several fields each, so those get a short guided builder rather than one
 long line of syntax to remember.
 
 **Reads codes.** Send a photo or an image file and the payload comes back as
-text, labelled with what it turned out to be. WeChat's QR reader, through
-OpenCV, does the reading, so a code that is only a small part of a big photo
-still comes through; zbar catches anything it misses. The bot says plainly on
-start up which readers it has.
+text, labelled with what it turned out to be. ZXing-C++ reads first, which
+copes well with a photo of a screen; WeChat's QR reader, through OpenCV,
+follows, so a code that is only a small part of a big photo still comes
+through, and then ZXing looks over the image again in enlarged tiles. zbar, if installed, is the
+last resort. The bot says plainly on start up which readers it has.
 
 **Works inline.** Type the bot handle followed by some text in any chat, and a
 code appears as a result you can send without leaving the conversation.
@@ -191,10 +192,11 @@ sudo apt update
 sudo apt install -y python3 python3-venv python3-pip tmux git libzbar0t64
 ```
 
-`libzbar0t64` is for zbar, the fallback reader. On Debian 12 and older the
-package is called `libzbar0`. The main reader, WeChat's through OpenCV, comes
-from `requirements.txt` and reads its models from `assets/wechat_qrcode/`. With
-neither installed, everything except `/decode` still works.
+`libzbar0t64` is for zbar, an optional last-resort reader; leave it out if you
+like. On Debian 12 and older the package is called `libzbar0`. The two main
+readers, ZXing-C++ and WeChat's through OpenCV, come from `requirements.txt` as
+ready-built wheels, and WeChat reads its models from `assets/wechat_qrcode/`.
+With no reader installed, everything except `/decode` still works.
 
 ```bash
 git clone <your repository> qrcode-maker
@@ -281,12 +283,15 @@ the bot only answers private chats. `/health` is also silent to anyone whose
 Telegram id is not in `OWNER_TELEGRAM_ID`.
 
 **Reading codes is off, or only one reader is listed.** `./run.sh check`
-names the readers it found. For WeChat, run
+names the readers it found, and should say **ZXing, then WeChat**. If an
+image that plainly holds a code gets "No code found", this is the first thing
+to check: a bot started before `requirements.txt` was reinstalled may have only
+zbar, which cannot read most photos of a screen. For ZXing and WeChat, run
 `.venv/bin/pip install -r requirements.txt` again and make sure
 `assets/wechat_qrcode/` still holds its four model files; if `opencv-python`
 was ever installed in the same virtual environment, uninstall it and reinstall
 `opencv-contrib-python-headless`, since the two clash. For zbar, install
-`libzbar0t64`, then `.venv/bin/pip install --force-reinstall pyzbar`. Both are
+`libzbar0t64`, then `.venv/bin/pip install --force-reinstall pyzbar`. All are
 loaded at import, so the bot has to be restarted after.
 
 **A button says the bot has no record of it.** The `data/` directory was wiped

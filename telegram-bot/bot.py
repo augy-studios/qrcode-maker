@@ -214,7 +214,7 @@ def check() -> int:
     if handlers_qr.DECODING_AVAILABLE:
         print(f"Reading        ready ({handlers_qr.readers_summary()})")
     else:
-        print("Reading        off, neither WeChat (OpenCV) nor zbar is installed")
+        print("Reading        off, none of ZXing, WeChat (OpenCV) or zbar is installed")
 
     db.init()
     db.close()

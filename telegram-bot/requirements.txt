@@ -5,12 +5,15 @@ python-dotenv>=1.0,<2.0
 httpx>=0.27,<1.0
 qrcode>=7.4,<9.0
 Pillow>=10.3
-# Reading codes. WeChat's reader through OpenCV goes first, with its models in
+# Reading codes. ZXing-C++ goes first: quick, and good with photos of a screen.
+# 3.x for the try_denoise option and tuple format lists.
+zxing-cpp>=3.0,<4
+# WeChat's reader through OpenCV comes next, with its models in
 # assets/wechat_qrcode/. Stay on 4.x: OpenCV 5 wants ONNX models instead of the
 # Caffe files committed there. The headless build skips the GUI libraries a
 # server has no use for; do not install opencv-python alongside it.
 opencv-contrib-python-headless>=4.10,<5
-# The fallback, which also needs the libzbar0t64 system package.
+# Optional last resort, which also needs the libzbar0t64 system package.
 pyzbar>=0.1.9
 
 # Optional. Speeds up Telegram's encryption noticeably on a small VPS.

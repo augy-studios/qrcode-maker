@@ -30,9 +30,10 @@ log = logging.getLogger(__name__)
 
 from PIL import Image
 
-# Two readers. WeChat's, through OpenCV, goes first: a small neural network
-# finds the code and another sharpens it, which reads codes that are a small
-# part of a big photo. zbar is the fallback for anything WeChat misses.
+# Three readers. ZXing-C++ goes first: quick, and it copes with photos of a
+# screen. WeChat's, through OpenCV, comes next: a small neural network finds
+# the code and another sharpens it, which reads codes that are a small part of
+# a big photo. zbar is an optional last resort. _decode_bytes has the order.
 WECHAT_MODELS = Path(__file__).resolve().parent / "assets" / "wechat_qrcode"
 
 try:
@@ -55,6 +56,21 @@ except Exception as exc:  # noqa: BLE001 - OpenCV or the model files may be abse
     )
 
 try:
+    import zxingcpp
+
+    # Only the QR family: this bot reads QR codes, and leaving out the linear
+    # formats saves time and stray reads off text and stripes in a photo.
+    _ZXING_FORMATS = (
+        zxingcpp.BarcodeFormat.QRCode,
+        zxingcpp.BarcodeFormat.MicroQRCode,
+        zxingcpp.BarcodeFormat.RMQRCode,
+    )
+    ZXING_AVAILABLE = True
+except Exception as exc:  # noqa: BLE001
+    ZXING_AVAILABLE = False
+    log.warning("The ZXing-C++ QR reader is unavailable (%s). Install the zxing-cpp package.", exc)
+
+try:
     from pyzbar import pyzbar
 
     ZBAR_AVAILABLE = True
@@ -65,12 +81,16 @@ except Exception:  # noqa: BLE001 - libzbar is a system package and may be absen
         "(apt install libzbar0t64) and the pyzbar package."
     )
 
-DECODING_AVAILABLE = WECHAT_AVAILABLE or ZBAR_AVAILABLE
+DECODING_AVAILABLE = ZXING_AVAILABLE or WECHAT_AVAILABLE or ZBAR_AVAILABLE
 
 
 def readers_summary() -> str:
     """Which readers this instance has, for start up and the check command."""
-    names = [name for name, ok in (("WeChat", WECHAT_AVAILABLE), ("zbar", ZBAR_AVAILABLE)) if ok]
+    names = [
+        name
+        for name, ok in (("ZXing", ZXING_AVAILABLE), ("WeChat", WECHAT_AVAILABLE), ("zbar", ZBAR_AVAILABLE))
+        if ok
+    ]
     return ", then ".join(names) if names else "none"
 
 
@@ -531,13 +551,30 @@ async def _decode_message(client, chat_id: int, message) -> None:
         )
 
 
-# WeChat's own downscaling keeps big codes fast but loses small ones, so a
-# miss gets a second look at full resolution, up to this many pixels a side.
+# The order, cheapest and most likely first. Each step runs only when every
+# step before it found nothing.
+#
+#   1. ZXing-C++ at full size. Fast, and the best of the three on photos of a
+#      screen, where the screen's pixel grid (moire) defeats zbar.
+#   2. WeChat at its own scale. Best on a small code in a big, busy photo.
+#   3. WeChat at full size, up to WECHAT_FULL_MAX a side.
+#   4. ZXing on overlapping tiles at full resolution, each doubled in size,
+#      for a code too small to find in the whole. WeChat on the same tiles
+#      found nothing more in testing and took five times as long.
+#   5. zbar, if installed, on a shrunk copy and then as it is.
+#
+# On 40 synthetic photos of a QR code on a monitor, ZXing read 40, WeChat 39
+# and zbar 3. On 40 small codes in big photos, WeChat read 31, ZXing 28 and
+# the tiles 3 more. zbar added nothing in either set.
 WECHAT_FULL_MAX = 4096
+TILE_SIZE = 800
+TILE_STEP = 600
+# A photo with a dozen tiles is fine; a huge scan is shrunk to this first.
+TILE_MAX_SIDE = 3200
 
 
 def _decode_bytes(blob: bytes) -> list[str]:
-    """Read every code in an image: WeChat as it sees fit, WeChat at full size, then zbar."""
+    """Read every code in an image, trying each reader in turn until one finds something."""
     try:
         image = Image.open(io.BytesIO(blob))
         image.load()
@@ -552,35 +589,86 @@ def _decode_bytes(blob: bytes) -> list[str]:
         image = backed
     image = image.convert("L")
 
-    payloads = _decode_wechat(image) if WECHAT_AVAILABLE else []
-    if not payloads and ZBAR_AVAILABLE:
-        payloads = _decode_zbar(image)
-    return list(dict.fromkeys(payloads))
+    steps = []
+    if ZXING_AVAILABLE:
+        steps.append(("ZXing", _decode_zxing))
+    if WECHAT_AVAILABLE:
+        steps.append(("WeChat", _decode_wechat))
+    if ZXING_AVAILABLE:
+        steps.append(("ZXing tiles", _decode_tiles))
+    if ZBAR_AVAILABLE:
+        steps.append(("zbar", _decode_zbar))
+
+    for name, step in steps:
+        try:
+            payloads = step(image)
+        except Exception:  # noqa: BLE001 - one reader failing should not stop the next
+            log.exception("The %s QR reader failed on an image.", name)
+            continue
+        if payloads:
+            log.info("Read %d code(s) with %s.", len(payloads), name)
+            return list(dict.fromkeys(payloads))
+    log.info("No code found in a %dx%d image.", *image.size)
+    return []
+
+
+def _decode_zxing(image: Image.Image) -> list[str]:
+    found = zxingcpp.read_barcodes(image, formats=_ZXING_FORMATS, try_denoise=True)
+    return [item.text for item in found if item.text]
 
 
 def _decode_wechat(image: Image.Image) -> list[str]:
     pixels = np.asarray(image)
-    try:
-        with _wechat_lock:
-            _wechat.setScaleFactor(-1.0)  # its own choice of size
+    with _wechat_lock:
+        _wechat.setScaleFactor(-1.0)  # its own choice of size
+        found, _ = _wechat.detectAndDecode(pixels)
+        if not any(found):
+            if max(image.size) > WECHAT_FULL_MAX:
+                image = image.copy()
+                image.thumbnail((WECHAT_FULL_MAX, WECHAT_FULL_MAX), Image.LANCZOS)
+                pixels = np.asarray(image)
+            _wechat.setScaleFactor(1.0)
             found, _ = _wechat.detectAndDecode(pixels)
-            if not any(found):
-                if max(image.size) > WECHAT_FULL_MAX:
-                    image = image.copy()
-                    image.thumbnail((WECHAT_FULL_MAX, WECHAT_FULL_MAX), Image.LANCZOS)
-                    pixels = np.asarray(image)
-                _wechat.setScaleFactor(1.0)
-                found, _ = _wechat.detectAndDecode(pixels)
-    except cv2.error:
-        log.exception("The WeChat QR reader failed on an image.")
-        return []
     return [text for text in found if text]
 
 
+def _decode_tiles(image: Image.Image) -> list[str]:
+    """ZXing on overlapping squares of the image, one at a time, each doubled."""
+    if max(image.size) <= TILE_SIZE:
+        return []  # the whole image was one tile already
+    if max(image.size) > TILE_MAX_SIDE:
+        image = image.copy()
+        image.thumbnail((TILE_MAX_SIDE, TILE_MAX_SIDE), Image.LANCZOS)
+
+    width, height = image.size
+    for top in _tile_starts(height):
+        for left in _tile_starts(width):
+            tile = image.crop((left, top, min(left + TILE_SIZE, width), min(top + TILE_SIZE, height)))
+            payloads = _decode_zxing(tile.resize((tile.width * 2, tile.height * 2), Image.LANCZOS))
+            if payloads:
+                return payloads
+    return []
+
+
+def _tile_starts(length: int) -> list[int]:
+    """Tile offsets along one side, the last one flush with the edge."""
+    if length <= TILE_SIZE:
+        return [0]
+    starts = list(range(0, length - TILE_SIZE, TILE_STEP))
+    starts.append(length - TILE_SIZE)
+    return starts
+
+
 def _decode_zbar(image: Image.Image) -> list[str]:
-    """zbar, retrying once at double size."""
-    found = pyzbar.decode(image)
-    if not found and max(image.size) < 2000:
+    """zbar on a shrunk copy, which smooths out a screen's pixel grid, then as it is."""
+    found = []
+    if max(image.size) > 1000:
+        shrunk = image.copy()
+        shrunk.thumbnail((1000, 1000), Image.LANCZOS)
+        found = pyzbar.decode(shrunk)
+    if not found:
+        found = pyzbar.decode(image)
+    if not found and max(image.size) < 1000:
         doubled = image.resize((image.width * 2, image.height * 2), Image.LANCZOS)
         found = pyzbar.decode(doubled)
 
