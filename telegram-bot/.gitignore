@@ -17,10 +17,13 @@ data/
 # Jua is committed on purpose. It is the font the portal draws the watermark
 # in, it is licensed under the SIL Open Font License, and the bot needs the
 # actual file because it renders on the server rather than in a browser.
+# WeChat's QR models are committed for the same reason: /decode needs them on
+# disk, they are Apache-2.0, and they are about 1 MB.
 # Anything else dropped into assets is yours and stays out of the repository.
 assets/*
 !assets/Jua-Regular.ttf
 !assets/OFL.txt
+!assets/wechat_qrcode/
 
 # Python
 __pycache__/

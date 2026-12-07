@@ -459,8 +459,8 @@
     <script src="/js/theme.js"></script>
 
     <script src="/qrcode.min.js"></script>
-    <!-- jsQR (/jsqr.min.js) is loaded by script.js only when a browser has no
-         BarcodeDetector of its own. -->
+    <!-- The QR reader (/vendor/opencv-wechat-qr/) runs in a Web Worker,
+         /js/qr-reader-worker.js, started by script.js on the first scan. -->
 
     <script src="/script.js"></script>
 

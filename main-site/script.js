@@ -331,9 +331,9 @@ function fillForm(type, data) {
  * it comes out as text with a label, and one button puts that payload back in
  * the editor as a code of its own, the way the bot's Rebuild button does.
  *
- * Reading happens here, never on a server. BarcodeDetector does it natively
- * where the browser has it, and jsQR covers the rest, fetched only the first
- * time it is needed.
+ * Reading happens here, never on a server: OpenCV's WeChat QR reader, compiled
+ * to WebAssembly, runs in /js/qr-reader-worker.js so a big photo does not
+ * freeze the page. It is loaded the first time something is scanned.
  */
 const SCAN_LABELS = {
     url: 'Link',
@@ -343,12 +343,20 @@ const SCAN_LABELS = {
     calendar: 'Calendar event',
 };
 const SCAN_MAX_RESULTS = 5;
+// A still image is read at up to this size, then in tiles of SCAN_TILE pixels
+// if the whole picture finds nothing. Camera frames skip the tiles.
+const SCAN_STILL_MAX = 4096;
+const SCAN_TILE = 800;
+const SCAN_FRAME_MAX = 1280;
 
 let scanStream = null;
 let scanTimer = null;
 let scanImageUrl = null;
-let detectorPromise = null;
-let jsqrPromise = null;
+// Bumped by every new scan, so a slow read of an older image cannot land late.
+let scanSeq = 0;
+let readerWorker = null;
+let readerNextId = 0;
+const readerPending = new Map();
 
 function scanLabel(data) {
     // Same reading as the bot's detect_kind, which also counts mailto: and
@@ -357,41 +365,41 @@ function scanLabel(data) {
     return SCAN_LABELS[detectType(data)];
 }
 
-function getDetector() {
-    if (!detectorPromise) {
-        detectorPromise = (async () => {
-            if (!('BarcodeDetector' in window)) return null;
-            try {
-                const formats = await BarcodeDetector.getSupportedFormats();
-                return formats.includes('qr_code') ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
-            } catch {
-                return null;
-            }
-        })();
+function getReaderWorker() {
+    if (!readerWorker) {
+        readerWorker = new Worker('/js/qr-reader-worker.js', { type: 'module' });
+        readerWorker.onmessage = ({ data }) => {
+            const job = readerPending.get(data.id);
+            if (!job) return;
+            readerPending.delete(data.id);
+            if (data.error) job.reject(new Error('Reading failed. Try another image.'));
+            else job.resolve(data.payloads);
+        };
+        readerWorker.onerror = (e) => {
+            e.preventDefault();
+            const failed = [...readerPending.values()];
+            readerPending.clear();
+            readerWorker.terminate();
+            readerWorker = null;
+            failed.forEach((job) => job.reject(new Error('The QR reader would not load. Check your connection.')));
+        };
     }
-    return detectorPromise;
+    return readerWorker;
 }
 
-function getJsQR() {
-    if (!jsqrPromise) {
-        jsqrPromise = new Promise((resolve, reject) => {
-            if (window.jsQR) return resolve(window.jsQR);
-            const tag = document.createElement('script');
-            tag.src = '/jsqr.min.js';
-            tag.onload = () => resolve(window.jsQR);
-            tag.onerror = () => {
-                jsqrPromise = null;
-                reject(new Error('The QR reader would not load. Check your connection.'));
-            };
-            document.head.appendChild(tag);
-        });
-    }
-    return jsqrPromise;
+/** Every payload the worker finds in `pixels`. tile 0 reads the whole picture only. */
+function readPixels(pixels, tile) {
+    return new Promise((resolve, reject) => {
+        const id = ++readerNextId;
+        readerPending.set(id, { resolve, reject });
+        const image = { width: pixels.width, height: pixels.height, data: pixels.data };
+        getReaderWorker().postMessage({ id, image, tile }, [pixels.data.buffer]);
+    });
 }
 
-/** Draw a source onto a canvas no larger than maxSide, scaling up by `scale` first. */
-function scanCanvas(source, width, height, maxSide, scale) {
-    const fit = Math.min(scale || 1, maxSide / Math.max(width, height));
+/** A source's pixels, no larger than maxSide, on white. */
+function scanPixels(source, width, height, maxSide) {
+    const fit = Math.min(1, maxSide / Math.max(width, height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(width * fit));
     canvas.height = Math.max(1, Math.round(height * fit));
@@ -400,38 +408,16 @@ function scanCanvas(source, width, height, maxSide, scale) {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-    return canvas;
-}
-
-function readWithJsQR(jsQR, canvas) {
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const hit = jsQR(pixels.data, canvas.width, canvas.height, { inversionAttempts: 'attemptBoth' });
-    return hit && hit.data ? [hit.data] : [];
+    return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
 
 /**
- * Every payload in one still image. Mirrors the bot: one pass as it is, then a
- * second at double size for a small image, which is where codes most often
- * slip past.
+ * Every payload in one still image: the whole picture first, then overlapping
+ * tiles at full resolution, which is what finds a code that is only a small
+ * part of a big photo.
  */
-async function decodeStill(source, width, height) {
-    const detector = await getDetector();
-    if (detector) {
-        try {
-            const found = await detector.detect(source);
-            const payloads = [...new Set(found.map((f) => f.rawValue).filter(Boolean))];
-            if (payloads.length) return payloads;
-        } catch {
-            // Fall through to jsQR, which reads some images the native one will not.
-        }
-    }
-    const jsQR = await getJsQR();
-    let found = readWithJsQR(jsQR, scanCanvas(source, width, height, 1600));
-    if (!found.length && Math.max(width, height) < 1000) {
-        found = readWithJsQR(jsQR, scanCanvas(source, width, height, 2000, 2));
-    }
-    return found;
+function decodeStill(source, width, height) {
+    return readPixels(scanPixels(source, width, height, SCAN_STILL_MAX), SCAN_TILE);
 }
 
 function scanNote(text, isError) {
@@ -585,6 +571,7 @@ async function startCamera() {
     }
     // The tab may have changed while the permission prompt was up.
     if (activeTab !== 'scan') return stopCamera();
+    scanSeq++;
 
     const video = document.getElementById('scanVideo');
     video.srcObject = scanStream;
@@ -599,13 +586,7 @@ async function startCamera() {
         if (video.readyState >= 2 && video.videoWidth) {
             let found = [];
             try {
-                const detector = await getDetector();
-                if (detector) {
-                    found = (await detector.detect(video)).map((f) => f.rawValue).filter(Boolean);
-                } else {
-                    const jsQR = await getJsQR();
-                    found = readWithJsQR(jsQR, scanCanvas(video, video.videoWidth, video.videoHeight, 800));
-                }
+                found = await readPixels(scanPixels(video, video.videoWidth, video.videoHeight, SCAN_FRAME_MAX), 0);
             } catch (e) {
                 stopCamera();
                 scanNote(e.message || 'Reading failed.', true);
@@ -637,10 +618,13 @@ async function scanFile(file) {
     img.src = scanImageUrl;
     showScanSurface('image');
     scanNote('Reading...');
+    const seq = ++scanSeq;
     try {
         await img.decode();
-        showScanResults(await decodeStill(img, img.naturalWidth, img.naturalHeight));
+        const found = await decodeStill(img, img.naturalWidth, img.naturalHeight);
+        if (seq === scanSeq) showScanResults(found);
     } catch (e) {
+        if (seq !== scanSeq) return;
         scanNote(e && e.message && e.name !== 'EncodingError' ? e.message : 'That image would not open.', true);
     }
 }

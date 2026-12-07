@@ -271,8 +271,9 @@ cd qrcode-maker/telegram-bot
 ./run.sh check
 ```
 
-Read what it prints. Everything should say ready or configured, apart from
-reading codes if you skipped `libzbar0t64`. The watermark line should say
+Read what it prints. Everything should say ready or configured. Reading
+should list **WeChat, then zbar**; just WeChat means `libzbar0t64` was skipped,
+which is fine. The watermark line should say
 **Jua, matching the portal**; anything else means `assets/Jua-Regular.ttf` did
 not survive the clone. Then:
 

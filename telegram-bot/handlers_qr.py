@@ -9,7 +9,9 @@ it was asked for.
 import asyncio
 import io
 import logging
+import threading
 import uuid
+from pathlib import Path
 
 from telethon import events
 
@@ -26,17 +28,50 @@ from config import (
 
 log = logging.getLogger(__name__)
 
+from PIL import Image
+
+# Two readers. WeChat's, through OpenCV, goes first: a small neural network
+# finds the code and another sharpens it, which reads codes that are a small
+# part of a big photo. zbar is the fallback for anything WeChat misses.
+WECHAT_MODELS = Path(__file__).resolve().parent / "assets" / "wechat_qrcode"
+
 try:
-    from PIL import Image
+    import cv2
+    import numpy as np
+
+    _wechat = cv2.wechat_qrcode_WeChatQRCode(*(
+        str(WECHAT_MODELS / name)
+        for name in ("detect.prototxt", "detect.caffemodel", "sr.prototxt", "sr.caffemodel")
+    ))
+    # One detector, shared by decoding threads that change its scale factor.
+    _wechat_lock = threading.Lock()
+    WECHAT_AVAILABLE = True
+except Exception as exc:  # noqa: BLE001 - OpenCV or the model files may be absent
+    WECHAT_AVAILABLE = False
+    log.warning(
+        "The WeChat QR reader is unavailable (%s). Install the "
+        "opencv-contrib-python-headless package and keep assets/wechat_qrcode/.",
+        exc,
+    )
+
+try:
     from pyzbar import pyzbar
 
-    DECODING_AVAILABLE = True
+    ZBAR_AVAILABLE = True
 except Exception:  # noqa: BLE001 - libzbar is a system package and may be absent
-    DECODING_AVAILABLE = False
+    ZBAR_AVAILABLE = False
     log.warning(
-        "Reading codes is unavailable. Install the zbar shared library "
+        "The zbar QR reader is unavailable. Install the zbar shared library "
         "(apt install libzbar0t64) and the pyzbar package."
     )
+
+DECODING_AVAILABLE = WECHAT_AVAILABLE or ZBAR_AVAILABLE
+
+
+def readers_summary() -> str:
+    """Which readers this instance has, for start up and the check command."""
+    names = [name for name, ok in (("WeChat", WECHAT_AVAILABLE), ("zbar", ZBAR_AVAILABLE)) if ok]
+    return ", then ".join(names) if names else "none"
 
 
 # ------------------------------------------------------------ the builders --
@@ -226,8 +261,8 @@ def register(client) -> None:
             "Sharp and square works best. A screenshot beats a photo taken at "
             "an angle."
             + ("" if DECODING_AVAILABLE else
-               "\n\nReading is switched off on this instance, because the zbar "
-               "library is not installed."),
+               "\n\nReading is switched off on this instance, because no QR "
+               "reader is installed."),
         )
         raise events.StopPropagation
 
@@ -453,8 +488,8 @@ async def _decode_message(client, chat_id: int, message) -> None:
     if not DECODING_AVAILABLE:
         await ui.send_rich(
             client, chat_id,
-            "Reading codes is switched off on this instance, because the zbar "
-            "library is not installed. Generating still works.",
+            "Reading codes is switched off on this instance, because no QR "
+            "reader is installed. Generating still works.",
         )
         return
 
@@ -496,14 +531,54 @@ async def _decode_message(client, chat_id: int, message) -> None:
         )
 
 
+# WeChat's own downscaling keeps big codes fast but loses small ones, so a
+# miss gets a second look at full resolution, up to this many pixels a side.
+WECHAT_FULL_MAX = 4096
+
+
 def _decode_bytes(blob: bytes) -> list[str]:
-    """Read every code in an image, retrying once at double size."""
+    """Read every code in an image: WeChat as it sees fit, WeChat at full size, then zbar."""
     try:
         image = Image.open(io.BytesIO(blob))
+        image.load()
     except Exception:  # noqa: BLE001
         return []
 
+    # A transparent PNG reads as black on black without a backing.
+    if image.mode in ("RGBA", "LA", "PA") or (image.mode == "P" and "transparency" in image.info):
+        image = image.convert("RGBA")
+        backed = Image.new("RGBA", image.size, "white")
+        backed.alpha_composite(image)
+        image = backed
     image = image.convert("L")
+
+    payloads = _decode_wechat(image) if WECHAT_AVAILABLE else []
+    if not payloads and ZBAR_AVAILABLE:
+        payloads = _decode_zbar(image)
+    return list(dict.fromkeys(payloads))
+
+
+def _decode_wechat(image: Image.Image) -> list[str]:
+    pixels = np.asarray(image)
+    try:
+        with _wechat_lock:
+            _wechat.setScaleFactor(-1.0)  # its own choice of size
+            found, _ = _wechat.detectAndDecode(pixels)
+            if not any(found):
+                if max(image.size) > WECHAT_FULL_MAX:
+                    image = image.copy()
+                    image.thumbnail((WECHAT_FULL_MAX, WECHAT_FULL_MAX), Image.LANCZOS)
+                    pixels = np.asarray(image)
+                _wechat.setScaleFactor(1.0)
+                found, _ = _wechat.detectAndDecode(pixels)
+    except cv2.error:
+        log.exception("The WeChat QR reader failed on an image.")
+        return []
+    return [text for text in found if text]
+
+
+def _decode_zbar(image: Image.Image) -> list[str]:
+    """zbar, retrying once at double size."""
     found = pyzbar.decode(image)
     if not found and max(image.size) < 2000:
         doubled = image.resize((image.width * 2, image.height * 2), Image.LANCZOS)

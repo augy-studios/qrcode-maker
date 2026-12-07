@@ -152,7 +152,8 @@ async def run(args) -> None:
     )
     log.info(
         "Reading codes %s.",
-        "enabled" if handlers_qr.DECODING_AVAILABLE else "off, zbar not installed",
+        f"enabled ({handlers_qr.readers_summary()})"
+        if handlers_qr.DECODING_AVAILABLE else "off, no QR reader installed",
     )
     log.info("Watermark font: %s.", qrgen.watermark_font_name())
     log.info(
@@ -210,12 +211,10 @@ def check() -> int:
         print(f"Generating     BROKEN, {exc}")
         return 1
 
-    try:
-        from pyzbar import pyzbar  # noqa: F401
-
-        print("Reading        ready")
-    except Exception as exc:  # noqa: BLE001
-        print(f"Reading        off, {exc}")
+    if handlers_qr.DECODING_AVAILABLE:
+        print(f"Reading        ready ({handlers_qr.readers_summary()})")
+    else:
+        print("Reading        off, neither WeChat (OpenCV) nor zbar is installed")
 
     db.init()
     db.close()
