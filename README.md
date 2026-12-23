@@ -37,6 +37,8 @@ A single page, no build step, no framework. Open it and start typing.
   any device, under My QRs.
 - **Themes.** Seven colour swatches and a light or dark mode, remembered
   between visits and applied before the first paint so nothing flashes.
+- **Liquid glass.** The top bar, windows and toast, with a High and Low
+  graphics setting in the Theme window ([docs/liquid-glass-spec.md](docs/liquid-glass-spec.md)).
 - **Installable.** A progressive web app, so it can sit on a home screen and
   show up in the share sheet.
 

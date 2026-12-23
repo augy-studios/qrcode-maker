@@ -1,7 +1,7 @@
 // Bump on every change to anything this worker serves. It is the whole update
 // trigger: the browser only sees a new worker, and the page only shows the
 // "new version" bar, when this file's bytes change.
-const VERSION = "v13";
+const VERSION = "v14";
 const CACHE = `uwuqr-${VERSION}`;
 
 // Survives version bumps: Google Fonts, and the last "My QRs" list per session
@@ -11,12 +11,15 @@ const RUNTIME = "uwuqr-runtime";
 const ASSETS = [
   "/",
   "/index.html",
+  "/liquid-glass.css",
   "/style.css",
   "/script.js",
   "/js/theme.js",
   "/js/icons.js",
   "/js/ui.js",
   "/js/sw-update.js",
+  "/js/glass.js",
+  "/js/glass-page.js",
   "/qrcode.min.js",
   "/js/qr-reader-worker.js",
   // The Scan tab's reader, about 2.5 MB compressed, precached so scanning

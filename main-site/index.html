@@ -58,6 +58,7 @@
     <meta property="og:description" content="The QR Maker that will show up in sharing options." />
 
     <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/liquid-glass.css">
     <link rel="stylesheet" href="/style.css">
 
     <!-- Embed Image -->
@@ -446,6 +447,12 @@
                 <button class="mode-btn mode-btn-wide" type="button" data-mode="time" aria-pressed="false"><span data-icon="clock"></span>Time-based</button>
             </div>
             <p class="mode-note" id="modeNote" hidden></p>
+            <p class="modal-section-label">Graphics</p>
+            <div class="mode-toggle" role="group" aria-label="Graphics quality">
+                <button class="mode-btn" type="button" data-glass-quality="high" aria-pressed="true">High</button>
+                <button class="mode-btn" type="button" data-glass-quality="low" aria-pressed="false">Low</button>
+            </div>
+            <p class="mode-note">High is liquid glass. Low is plain frosted glass, for a slower device.</p>
             <p class="modal-section-label">Brand colour</p>
             <div class="swatch-grid" id="swatchGrid"></div>
         </div>
@@ -466,6 +473,7 @@
 
     <script src="/js/sw-update.js"></script>
 
+    <script type="module" src="/js/glass.js"></script>
 </body>
 
 </html>
