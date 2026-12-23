@@ -31,6 +31,6 @@ A fast, browser-based QR code generator with no installs required.
 The top bar, windows and toast are liquid glass, to `docs/liquid-glass-spec.md`
 at the repo root: they bend the page behind them in Chromium, and are frosted
 with lit edges elsewhere. The maker card and what is in it are content, so they
-stay plain. `js/glass-page.js` and `liquid-glass.css` are copied from the spec
+stay plain. `js/glass-page.js`, `js/glass-blobs.js` and `liquid-glass.css` are copied from the spec
 unchanged; `js/glass.js` says what is glass here. Graphics Low in the Theme
 window brings back the plain frosted glass.
